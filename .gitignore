@@ -1,0 +1,21 @@
+# Reference clones are reproducible from the URLs in reference/README.md
+reference/
+
+# Windows / Visual Studio
+.vs/
+.vscode/
+x64/
+Debug/
+Release/
+*.user
+*.aps
+
+# Gradle / Android / Kotlin
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+
+# Compose Desktop
+*.log
