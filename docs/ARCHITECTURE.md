@@ -68,8 +68,10 @@ input → preamp/input trim → EQ (biquad cascade, ≥10 bands; parametric late
 
 ## Milestones
 
-1. **M1 — Windows APO PoC**: APO DLL with 10-band biquad EQ + preamp, hand-installed on one device,
-   config file → audible change. *Proves the risky part first.*
+1. **M1 — Windows APO PoC** *(in progress, `windows/apo/`)*: APO DLL (plain COM, v143, no WDK)
+   with 10-band biquad EQ + preamp + post-EQ DVC volume + soft limiter; config-file watcher;
+   PowerShell install/uninstall scripts implementing the documented FxProperties registration.
+   Remaining: build on VS 2022, install on one device, verify audible change + live reload.
 2. **M2 — Windows installer**: device picker, COM registration, FxProperties writes, uninstall restore.
 3. **M3 — Windows UI**: Compose Desktop panel, presets, limiter, Direct volume mode + hotkeys.
 4. **M4 — Android app core**: session-0 DynamicsProcessing EQ, bypass, per-route presets, fine volume.

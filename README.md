@@ -13,7 +13,12 @@ A **direct volume control equaliser with system-wide control** for Windows and A
 
 ## Status
 
-**Research / planning.** No application code yet. Start here:
+**M1 in progress — Windows APO proof of concept** (`windows/apo/`): APO DLL with 10-band biquad
+EQ + preamp + post-EQ DVC volume + limiter, config-file driven, with PowerShell
+install/uninstall scripts. Needs a Visual Studio 2022 C++ build (no WDK). See
+[windows/apo/README.md](windows/apo/README.md). Licensed GPL-3.0-or-later.
+
+Earlier research phase:
 
 | Document | Contents |
 |---|---|

@@ -1,0 +1,43 @@
+# Sonorous Equaliser - APO configuration
+#
+# The APO watches this file (polls a few times per second) and applies changes
+# live - no restart needed. Default location:
+#   C:\ProgramData\SonorousEqualiser\config.txt
+# Override the location with HKLM\SOFTWARE\SonorousEqualiser\ConfigPath.
+#
+# Signal chain:  preamp -> EQ bands -> volume (direct volume control) -> limiter
+# - "preamp"  is applied BEFORE the EQ (use it to make headroom for boosts).
+# - "volume"  is applied AFTER the EQ. This is the direct-volume-control gain:
+#   in Direct volume mode set the Windows endpoint volume to 100% and control
+#   loudness here, so the EQ always runs at full resolution.
+# - "limiter" is a soft ceiling at full scale so boosts can never clip.
+
+# bypass: true        # true/false - flat passthrough for A/B comparison
+bypass: false
+preamp: 0.0          # dB, before EQ (-6 to 0 recommended when boosting)
+volume: 0.0          # dB, after EQ (direct volume control)
+limiter: true        # true/false
+
+# EQ bands. Each line: band: <frequency>[hz|khz] <gain in dB> [q<x>]
+# Omitted gain = 0 dB, omitted Q = 1.0. The first ten band lines define the EQ;
+# extra band lines beyond ten are honoured too (one biquad each).
+band: 31hz    0.0
+band: 62hz    0.0
+band: 125hz   0.0
+band: 250hz   0.0
+band: 500hz   0.0
+band: 1khz    0.0
+band: 2khz    0.0
+band: 4khz    0.0
+band: 8khz    0.0
+band: 16khz   0.0
+
+# Example: gentle bass + treble lift with headroom and matching volume trim
+# bypass: false
+# preamp: -3.0
+# volume: +3.0
+# limiter: true
+# band: 60hz   +4.0 q1.0
+# band: 150hz  +1.5 q1.2
+# band: 2500hz -1.0 q1.4
+# band: 9khz   +3.0 q1.0
