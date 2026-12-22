@@ -20,6 +20,26 @@ jobs:
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
 
+      - name: Diagnose ATL availability
+        shell: pwsh
+        run: |
+          Write-Host "=== atls.lib locations under VS 2022 ==="
+          Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022" -Recurse -Filter "atls.lib" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+          Write-Host "=== VS components (ATL) ==="
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property catalog_productLineVersion
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -format json | ConvertFrom-Json | ForEach-Object { $_.packages | Where-Object { $_.id -match "ATL" } | ForEach-Object { $_.id } }
+          Write-Host "=== DEFAULTLIB directives in SDK APO libs (x64) ==="
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022" -Recurse -Filter "dumpbin.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "Hostx64\\x64" } | Select-Object -First 1
+          if ($dumpbin) {
+            $um = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Lib" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            foreach ($lib in (Get-ChildItem "$($um.FullName)\um\x64" -Filter "*.lib" | Where-Object { $_.Name -match "^(AudioBaseProcessingObject|audiomediatypecrt|audioeng|wmcodecdspuuid)" })) {
+              Write-Host "--- $($lib.Name)"
+              & $dumpbin.FullName /DIRECTIVES $lib.FullName | Select-String "DEFAULTLIB" | ForEach-Object { $_.Line.Trim() }
+            }
+          } else {
+            Write-Host "dumpbin not found"
+          }
+
       - name: Build APO (${{ matrix.platform }} Release)
         run: msbuild windows/apo/SonorousAPO/SonorousAPO.vcxproj /m /nologo /verbosity:minimal /p:Configuration=Release /p:Platform=${{ matrix.platform }}
 
