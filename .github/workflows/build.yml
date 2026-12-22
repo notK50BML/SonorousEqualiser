@@ -20,34 +20,34 @@ jobs:
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
 
-      - name: Install ATL components (runner image omits them; SDK APO libs need atls.lib)
+      - name: Install ATL components (non-fatal; SDK APO libs need atls.lib)
         shell: pwsh
         run: |
-          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -property installationPath
           Write-Host "VS path: $vsPath"
+          Write-Host "MSVC toolsets: $((Get-ChildItem "$vsPath\VC\Tools\MSVC" -Directory -ErrorAction SilentlyContinue).Name -join ', ')"
           $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-          $proc = Start-Process -FilePath $setup -ArgumentList @(
+          Start-Process -FilePath $setup -ArgumentList @(
               'modify', '--installPath', $vsPath,
               '--add', 'Microsoft.VisualStudio.Component.VC.ATL',
               '--add', 'Microsoft.VisualStudio.Component.VC.ATL.ARM64',
-              '--quiet', '--norestart', '--wait') -Wait -PassThru
-          Write-Host "vs_installer exit: $($proc.ExitCode)"
-          if ($proc.ExitCode -notin @(0, 3010)) {
-            Write-Host "=== installer failed; dumping newest setup logs ==="
-            $logs = Get-ChildItem "$env:TEMP" -Filter "dd_*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2
-            $logs += Get-ChildItem "$env:TEMP\dd_installer*" -ErrorAction SilentlyContinue | Select-Object -First 2
-            foreach ($log in $logs) {
-              Write-Host "--- $($log.FullName)"
-              Get-Content $log.FullName -Tail 25 -ErrorAction SilentlyContinue
-            }
-            exit 1
+              '--quiet', '--norestart') | Out-Null
+          # Poll until vswhere sees the ATL component (or give up; build may still fail on atls.lib)
+          $deadline = (Get-Date).AddMinutes(8)
+          $found = $false
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 20
+            $found = (& $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.ATL -property installationPath) -ne $null
+            if ($found) { break }
           }
-          Get-ChildItem "$vsPath\VC\Tools\MSVC" -Recurse -Filter "atls.lib" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+          if ($found) { Write-Host "ATL component installed." } else { Write-Warning "ATL install not detected; build may fail on atls.lib." }
+          Get-ChildItem $vsPath -Recurse -Filter "atls.lib" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
 
       - name: Which MS lib demands atls.lib (DEFAULTLIB directives)
         shell: pwsh
         run: |
-          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\18\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $dumpbin) { Write-Host "dumpbin not found"; exit 0 }
           Write-Host "dumpbin: $($dumpbin.FullName)"
           $um = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Lib" -Directory | Sort-Object Name -Descending | Select-Object -First 1
