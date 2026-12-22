@@ -24,15 +24,37 @@ jobs:
         shell: pwsh
         run: |
           $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          Write-Host "VS path: $vsPath"
           $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
           $proc = Start-Process -FilePath $setup -ArgumentList @(
               'modify', '--installPath', $vsPath,
               '--add', 'Microsoft.VisualStudio.Component.VC.ATL',
               '--add', 'Microsoft.VisualStudio.Component.VC.ATL.ARM64',
-              '--quiet', '--norestart', '--nocache') -Wait -PassThru
+              '--quiet', '--norestart', '--wait') -Wait -PassThru
           Write-Host "vs_installer exit: $($proc.ExitCode)"
-          if ($proc.ExitCode -notin @(0, 3010)) { exit 1 }
+          if ($proc.ExitCode -notin @(0, 3010)) {
+            Write-Host "=== installer failed; dumping newest setup logs ==="
+            $logs = Get-ChildItem "$env:TEMP" -Filter "dd_*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2
+            $logs += Get-ChildItem "$env:TEMP\dd_installer*" -ErrorAction SilentlyContinue | Select-Object -First 2
+            foreach ($log in $logs) {
+              Write-Host "--- $($log.FullName)"
+              Get-Content $log.FullName -Tail 25 -ErrorAction SilentlyContinue
+            }
+            exit 1
+          }
           Get-ChildItem "$vsPath\VC\Tools\MSVC" -Recurse -Filter "atls.lib" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+
+      - name: Which MS lib demands atls.lib (DEFAULTLIB directives)
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { Write-Host "dumpbin not found"; exit 0 }
+          Write-Host "dumpbin: $($dumpbin.FullName)"
+          $um = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Lib" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          foreach ($lib in (Get-ChildItem "$($um.FullName)\um\x64" -Filter "*.lib" | Where-Object { $_.Name -match "^(AudioBaseProcessingObject|audiomediatypecrt|audioeng|wmcodecdspuuid)" })) {
+            Write-Host "--- $($lib.Name)"
+            & $dumpbin.FullName /DIRECTIVES $lib.FullName | Select-String "DEFAULTLIB" | ForEach-Object { $_.Line.Trim() }
+          }
 
       - name: Diagnose ATL availability
         shell: pwsh
