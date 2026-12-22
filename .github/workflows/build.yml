@@ -20,6 +20,20 @@ jobs:
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
 
+      - name: Install ATL components (runner image omits them; SDK APO libs need atls.lib)
+        shell: pwsh
+        run: |
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+          $proc = Start-Process -FilePath $setup -ArgumentList @(
+              'modify', '--installPath', $vsPath,
+              '--add', 'Microsoft.VisualStudio.Component.VC.ATL',
+              '--add', 'Microsoft.VisualStudio.Component.VC.ATL.ARM64',
+              '--quiet', '--norestart', '--nocache') -Wait -PassThru
+          Write-Host "vs_installer exit: $($proc.ExitCode)"
+          if ($proc.ExitCode -notin @(0, 3010)) { exit 1 }
+          Get-ChildItem "$vsPath\VC\Tools\MSVC" -Recurse -Filter "atls.lib" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+
       - name: Diagnose ATL availability
         shell: pwsh
         run: |
