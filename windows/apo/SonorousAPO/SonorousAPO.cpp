@@ -6,10 +6,6 @@
 
 #include "SonorousAPO.h"
 
-#include <initguid.h>
-#include <audioenginebaseapo.h>
-#include <audioengineextensionapo.h>
-
 #include <windows.h>
 
 using namespace sonorous;

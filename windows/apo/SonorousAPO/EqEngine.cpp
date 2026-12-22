@@ -9,8 +9,8 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
+#include <cwctype>
 #include <fstream>
 #include <sstream>
 
@@ -173,13 +173,21 @@ namespace sonorous
         m_sampleRate = sampleRate > 0 ? sampleRate : 48000.0;
         m_channels = channels > 0 ? channels : 2;
 
-        std::shared_ptr<const EqParams> params;
+        // Preallocate the RT state once (APOProcess may never allocate).
+        const size_t stateSize = (size_t)kMaxBands * kMaxChannels;
+        if (m_z1.size() != stateSize)
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            params = m_params;
+            m_z1.assign(stateSize, 0.0);
+            m_z2.assign(stateSize, 0.0);
         }
+        else
+        {
+            std::fill(m_z1.begin(), m_z1.end(), 0.0);
+            std::fill(m_z2.begin(), m_z2.end(), 0.0);
+        }
+
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_program = buildProgram(*params, m_sampleRate);
+        m_program = buildProgram(*m_params, m_sampleRate);
     }
 
     std::shared_ptr<const EqProgram> EqEngine::buildProgram(const EqParams& params, double sampleRate) const
@@ -327,7 +335,7 @@ namespace sonorous
 
     void EqEngine::process(float* samples, unsigned frameCount, unsigned channels)
     {
-        if (samples == nullptr || frameCount == 0 || channels == 0)
+        if (samples == nullptr || frameCount == 0 || channels == 0 || channels > kMaxChannels)
             return;
 
         std::shared_ptr<const EqProgram> program;
@@ -341,11 +349,12 @@ namespace sonorous
         const unsigned bandCount = (unsigned)program->coeffs.size();
         if (bandCount == 0)
             return;
+        const unsigned bands = bandCount < kMaxBands ? bandCount : kMaxBands;
+        if (m_z1.size() != (size_t)kMaxBands * kMaxChannels)
+            return; // setFormat has not run yet - nothing we can safely do
 
-        // Per (band, channel) biquad state, transposed direct form II.
-        std::vector<double> z1((size_t)bandCount * channels, 0.0);
-        std::vector<double> z2((size_t)bandCount * channels, 0.0);
-
+        double* z1 = m_z1.data();
+        double* z2 = m_z2.data();
         const double preampGain = program->preampGain;
         const double volumeGain = program->volumeGain;
         const Biquad* coeffs = program->coeffs.data();
@@ -356,10 +365,10 @@ namespace sonorous
             const unsigned channel = i % channels;
             double x = (double)samples[i] * preampGain;
 
-            for (unsigned b = 0; b < bandCount; b++)
+            for (unsigned b = 0; b < bands; b++)
             {
                 const Biquad& c = coeffs[b];
-                const size_t state = (size_t)b * channels + channel;
+                const size_t state = (size_t)b * kMaxChannels + channel;
                 double y = c.b0 * x + z1[state];
                 z1[state] = c.b1 * x - c.a1 * y + z2[state];
                 z2[state] = c.b2 * x - c.a2 * y;

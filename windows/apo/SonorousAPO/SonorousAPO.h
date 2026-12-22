@@ -14,6 +14,7 @@
 #pragma once
 
 #include <audioenginebaseapo.h>
+#include <audioengineextensionapo.h>
 #include <BaseAudioProcessingObject.h>
 
 #include "EqEngine.h"

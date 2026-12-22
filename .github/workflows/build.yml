@@ -1,0 +1,63 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-apo:
+    name: SonorousAPO (${{ matrix.platform }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x64, ARM64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add msbuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build APO (${{ matrix.platform }} Release)
+        run: msbuild windows/apo/SonorousAPO/SonorousAPO.vcxproj /m /nologo /verbosity:minimal /p:Configuration=Release /p:Platform=${{ matrix.platform }}
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "windows/apo/SonorousAPO/${{ matrix.platform }}/Release/SonorousAPO.dll" dist/
+          Copy-Item "windows/apo/SonorousAPO/${{ matrix.platform }}/Release/SonorousAPO.pdb" dist/ -ErrorAction SilentlyContinue
+          Copy-Item "windows/apo/config/config.example.txt" dist/
+          Copy-Item "windows/apo/install/Install-SonorousAPO.ps1" dist/
+          Copy-Item "windows/apo/install/Uninstall-SonorousAPO.ps1" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonorousAPO-${{ matrix.platform }}
+          path: dist/
+
+  release:
+    name: Release bundle
+    runs-on: windows-latest
+    needs: [windows-apo]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Zip bundles
+        shell: pwsh
+        run: |
+          Compress-Archive -Path artifacts/SonorousAPO-x64/* -DestinationPath SonorousAPO-x64.zip
+          Compress-Archive -Path artifacts/SonorousAPO-ARM64/* -DestinationPath SonorousAPO-ARM64.zip
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            SonorousAPO-x64.zip
+            SonorousAPO-ARM64.zip

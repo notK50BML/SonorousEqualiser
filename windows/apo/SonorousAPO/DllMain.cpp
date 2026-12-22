@@ -12,8 +12,12 @@
 
 #include <windows.h>
 #include <cstdio>
+#include <new>
 
 static HINSTANCE g_hModule = NULL;
+
+STDAPI DllRegisterServer();
+STDAPI DllUnregisterServer();
 
 BOOL WINAPI DllMain(HINSTANCE hModule, DWORD dwReason, void* lpReserved)
 {

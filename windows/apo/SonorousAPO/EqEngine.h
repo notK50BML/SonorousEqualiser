@@ -65,10 +65,17 @@ namespace sonorous
         - applying the program to interleaved float32 audio (RT, called from APOProcess)
 
         Signal chain:  preamp -> peaking biquad cascade -> volume (DVC) -> soft limiter
+
+        RT rules: process() never allocates. Biquad state lives in fixed-size
+        buffers preallocated in setFormat(); configs beyond kMaxBands/kMaxChannels
+        are clamped.
     */
     class EqEngine
     {
     public:
+        static const unsigned kMaxBands = 64;
+        static const unsigned kMaxChannels = 32;
+
         EqEngine();
         ~EqEngine();
 
@@ -99,6 +106,10 @@ namespace sonorous
         double m_sampleRate = 48000.0;
         unsigned m_channels = 2;
         bool m_started = false;
+
+        // Fixed-size RT state: z1/z2 per (band, channel), zeroed on format change.
+        std::vector<double> m_z1;
+        std::vector<double> m_z2;
 
         mutable std::mutex m_mutex;
         std::shared_ptr<const EqParams> m_params;   // latest parsed config
