@@ -73,7 +73,7 @@
     </ClCompile>
     <Link>
       <ModuleDefinitionFile>SonorousAPO.def</ModuleDefinitionFile>
-      <AdditionalDependencies>AudioBaseProcessingObject.lib;audioeng.lib;wmcodecdspuuid.lib;ole32.lib;advapi32.lib;uuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>AudioBaseProcessingObject.lib;audioeng.lib;wmcodecdspuuid.lib;legacy_stdio_definitions.lib;ole32.lib;advapi32.lib;uuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -113,6 +113,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="AudioMediaTypeShim.cpp" />
     <ClCompile Include="ClassFactory.cpp" />
     <ClCompile Include="DllMain.cpp" />
     <ClCompile Include="EqEngine.cpp" />
