@@ -1,0 +1,71 @@
+// Microsoft Visual C++ generated resource script.
+//
+#include "resource.h"
+
+#define APSTUDIO_READONLY_SYMBOLS
+/////////////////////////////////////////////////////////////////////////////
+//
+// Generated from the TEXTINCLUDE 2 resource.
+//
+#include "winres.h"
+/////////////////////////////////////////////////////////////////////////////
+#undef APSTUDIO_READONLY_SYMBOLS
+
+/////////////////////////////////////////////////////////////////////////////
+// English (United States) resources
+
+#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+#pragma code_page(1252)
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Dialog
+//
+
+IDD_MAIN_DIALOG DIALOGEX 0, 0, 420, 520
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Sonorous Equaliser"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    GROUPBOX        "Equaliser", IDC_STATIC, 10, 10, 400, 330
+    LTEXT           "Bypass (flat passthrough):", IDC_STATIC, 18, 24, 100, 8
+    CONTROL         "", IDC_CHECK_BYPASS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 118, 22, 20, 10
+    LTEXT           "Soft limiter (anti-clip):", IDC_STATIC, 18, 38, 100, 8
+    CONTROL         "", IDC_CHECK_LIMITER, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 118, 36, 20, 10
+
+    GROUPBOX        "Preamp / Volume (Direct Volume Control)", IDC_STATIC, 10, 70, 400, 110
+    LTEXT           "Preamp (dB):", IDC_STATIC, 18, 84, 50, 8
+    EDITTEXT        IDC_EDIT_PREAMP, 70, 80, 40, 12, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP
+    LTEXT           "Volume (dB):", IDC_STATIC, 18, 104, 50, 8
+    EDITTEXT        IDC_EDIT_VOLUME, 70, 100, 40, 12, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP
+
+    GROUPBOX        "Parametric Bands", IDC_STATIC, 10, 185, 400, 315
+    LTEXT           "Band", IDC_STATIC, 18, 199, 20, 8
+    LTEXT           "Freq (Hz)", IDC_STATIC, 60, 199, 30, 8
+    LTEXT           "Gain (dB)", IDC_STATIC, 110, 199, 35, 8
+    LTEXT           "Q", IDC_STATIC, 165, 199, 15, 8
+    LTEXT           "On", IDC_STATIC, 190, 199, 15, 8
+END
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// TEXTINCLUDE
+//
+
+TEXTINCLUDE 1
+BEGIN
+    "resource.h\0"
+END
+
+TEXTINCLUDE 2
+BEGIN
+    "#include \"winres.h\"\0"
+END
+
+TEXTINCLUDE 3
+BEGIN
+    "\0"
+END
+
+#endif    // English (United States) resources
