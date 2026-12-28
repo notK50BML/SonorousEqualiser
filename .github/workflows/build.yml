@@ -39,27 +39,10 @@ jobs:
           name: SonorousAPO-${{ matrix.platform }}
           path: dist/
 
-  windows-ui:
-    name: Sonorous UI (Compose Desktop)
-    runs-on: windows-latest
-    needs: [windows-apo]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Build Compose Desktop UI
-        working-directory: windows/ui
-        run: .\gradlew.bat :app:build --no-daemon --console=plain
-
   release:
     name: Release bundle
     runs-on: windows-latest
-    needs: [windows-apo, windows-ui]
+    needs: [windows-apo]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
