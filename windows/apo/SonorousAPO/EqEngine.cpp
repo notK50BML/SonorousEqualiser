@@ -1,7 +1,15 @@
 /*
     Sonorous Equaliser - EqEngine
+    Direct volume control equaliser DSP engine for the Windows APO.
+
     Copyright (C) 2026 notk50bml
     SPDX-License-Identifier: GPL-3.0-or-later
+
+    Signal chain (real-time, per sample):
+        preamp -> [parametric biquad bands] -> feed-forward compressor -> volume (DVC) -> limiter -> output
+
+    Config is parsed on a background thread into an immutable EqProgram snapshot;
+    APOProcess swaps the snapshot under a mutex and never allocates.
 */
 
 #include "EqEngine.h"
@@ -25,7 +33,12 @@ namespace sonorous
             return std::pow(10.0, db / 20.0);
         }
 
-        // RBJ "Audio EQ Cookbook" peaking filter coefficients.
+        double gainToDb(double g)
+        {
+            return 20.0 * std::log10(std::max(g, 1e-9));
+        }
+
+        // RBJ "Audio EQ Cookbook" peaking filter.
         Biquad designPeaking(double freqHz, double gainDb, double q, double sampleRate)
         {
             Biquad c;
@@ -52,23 +65,6 @@ namespace sonorous
             return c;
         }
 
-        // Gentle soft-knee limiter: linear below the knee, smooth above it,
-        // hard ceiling at 1.0 so EQ boosts can never clip the output.
-        double softClip(double x)
-        {
-            const double knee = 0.95;
-            const double soften = 0.04;
-            if (x > knee)
-                x = knee + soften * std::tanh((x - knee) / soften);
-            else if (x < -knee)
-                x = -knee - soften * std::tanh((-x - knee) / soften);
-            if (x > 1.0)
-                x = 1.0;
-            if (x < -1.0)
-                x = -1.0;
-            return x;
-        }
-
         std::string narrow(const std::wstring& wide)
         {
             if (wide.empty())
@@ -85,7 +81,6 @@ namespace sonorous
             return s;
         }
 
-        // Trims whitespace and separators from both ends.
         std::wstring trim(const std::wstring& s)
         {
             const wchar_t* sep = L" \t\r\n,;";
@@ -144,7 +139,6 @@ namespace sonorous
         m_configPath = configPath;
         m_stop = false;
 
-        // Load whatever is on disk right now, before the thread spins up.
         EqParams parsed;
         if (parseConfig(configPath, parsed))
         {
@@ -173,7 +167,6 @@ namespace sonorous
         m_sampleRate = sampleRate > 0 ? sampleRate : 48000.0;
         m_channels = channels > 0 ? channels : 2;
 
-        // Preallocate the RT state once (APOProcess may never allocate).
         const size_t stateSize = (size_t)kMaxBands * kMaxChannels;
         if (m_z1.size() != stateSize)
         {
@@ -185,6 +178,7 @@ namespace sonorous
             std::fill(m_z1.begin(), m_z1.end(), 0.0);
             std::fill(m_z2.begin(), m_z2.end(), 0.0);
         }
+        m_compEnv = 0.0;
 
         std::lock_guard<std::mutex> lock(m_mutex);
         m_program = buildProgram(*m_params, m_sampleRate);
@@ -198,9 +192,22 @@ namespace sonorous
         program->preampGain = dbToGain(params.preampDb);
         program->volumeGain = dbToGain(params.volumeDb);
         program->bands = params.bands;
+
         program->coeffs.reserve(params.bands.size());
         for (const Band& band : params.bands)
             program->coeffs.push_back(designPeaking(band.freqHz, band.gainDb, band.q, sampleRate));
+
+        program->compEnabled = params.compEnabled;
+        program->compThresholdDb = params.compThreshold;
+        program->compRatio = params.compRatio;
+        program->compMakeupGain = dbToGain(params.compMakeup);
+        program->compKneeDb = std::max(params.compKnee, 0.1);
+
+        double attackSec = params.compAttackMs / 1000.0;
+        double releaseSec = params.compReleaseMs / 1000.0;
+        program->compAttackCoef = attackSec > 0.0 ? std::exp(-1.0 / (sampleRate * attackSec)) : 0.0;
+        program->compReleaseCoef = releaseSec > 0.0 ? std::exp(-1.0 / (sampleRate * releaseSec)) : 0.0;
+
         return program;
     }
 
@@ -248,7 +255,6 @@ namespace sonorous
         std::string line;
         while (std::getline(file, line))
         {
-            // UTF-8 BOM
             if (!line.empty() && (unsigned char)line[0] == 0xEF)
                 line.erase(0, 3);
 
@@ -276,9 +282,28 @@ namespace sonorous
                 parseDouble(value, params.volumeDb);
             else if (key == L"limiter")
                 params.limiter = !(toLower(value) == L"false" || toLower(value) == L"off" || toLower(value) == L"0");
+
+            else if (key == L"compressor")
+                params.compEnabled = (toLower(value) == L"true" || toLower(value) == L"on" || toLower(value) == L"1");
+            else if (key == L"threshold")
+                parseDouble(value, params.compThreshold);
+            else if (key == L"ratio")
+            {
+                double r = 0;
+                if (parseDouble(value, r) && r > 0.1)
+                    params.compRatio = r;
+            }
+            else if (key == L"attack")
+                parseDouble(value, params.compAttackMs);
+            else if (key == L"release")
+                parseDouble(value, params.compReleaseMs);
+            else if (key == L"makeup")
+                parseDouble(value, params.compMakeup);
+            else if (key == L"knee")
+                parseDouble(value, params.compKnee);
+
             else if (key == L"band")
             {
-                // band: <freq>[hz|khz] <gain>[db] [q<x>]
                 std::vector<std::wstring> tokens;
                 std::wstringstream stream(value);
                 std::wstring token;
@@ -290,6 +315,7 @@ namespace sonorous
                 }
 
                 Band band = params.bands.empty() ? Band() : params.bands.front();
+                bool parseOk = false;
                 for (const std::wstring& piece : tokens)
                 {
                     std::wstring lower = toLower(piece);
@@ -297,28 +323,38 @@ namespace sonorous
                     {
                         double q = 0;
                         if (parseDouble(lower.substr(1), q) && q > 0.05)
+                        {
                             band.q = q;
+                            parseOk = true;
+                        }
                     }
                     else
                     {
                         double number = 0;
                         if (!parseDouble(lower, number))
                             continue;
-                        if (lower.find(L"hz") != std::wstring::npos)
-                            band.freqHz = number * (lower.find(L"khz") != std::wstring::npos ? 1000.0 : 1.0);
+                        if (lower.find(L"khz") != std::wstring::npos)
+                            band.freqHz = number * 1000.0;
+                        else if (lower.find(L"hz") != std::wstring::npos)
+                            band.freqHz = number;
                         else
-                            band.gainDb = number; // gain in dB (unit suffix optional)
+                            band.gainDb = number;
+                        parseOk = true;
                     }
+                    if (lower == L"on" || lower == L"true" || lower == L"1")
+                        band.enabled = true;
+                    else if (lower == L"off" || lower == L"false" || lower == L"0")
+                        band.enabled = false;
                 }
 
-                if (!sawBand)
+                if (!sawBand && parseOk)
                 {
                     params.bands.clear();
                     sawBand = true;
                 }
-                params.bands.push_back(band);
+                if (parseOk || !sawBand)
+                    params.bands.push_back(band);
             }
-            // Unknown keys are ignored so newer configs degrade gracefully.
         }
 
         if (params.bands.empty())
@@ -331,6 +367,41 @@ namespace sonorous
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         return m_params;
+    }
+
+    double EqEngine::compProcess(double x)
+    {
+        const EqProgram* p = m_program.get();
+        if (!p || !p->compEnabled)
+            return x;
+
+        // Peak envelope with attack/release smoothing.
+        double absX = std::abs(x);
+        double coef = (absX > m_compEnv) ? p->compAttackCoef : p->compReleaseCoef;
+        m_compEnv = coef * m_compEnv + (1.0 - coef) * absX;
+        if (m_compEnv < 1e-9)
+            m_compEnv = 0.0;
+
+        double envDb = gainToDb(m_compEnv);
+        double thrDb = p->compThresholdDb;
+        double halfKnee = p->compKneeDb * 0.5;
+
+        double grDb = 0.0;
+        if (envDb > thrDb + halfKnee)
+        {
+            // Above the knee: ratio applies.
+            grDb = (envDb - thrDb) * (1.0 / p->compRatio - 1.0);
+        }
+        else if (envDb > thrDb - halfKnee)
+        {
+            // Soft-knee transition zone.
+            double t = (envDb - (thrDb - halfKnee)) / p->compKneeDb;
+            if (t > 0.0 && t < 1.0)
+                grDb = (envDb - thrDb) * (1.0 / p->compRatio - 1.0) * (t * t);
+        }
+
+        double grLin = dbToGain(grDb) * p->compMakeupGain;
+        return x * grLin;
     }
 
     void EqEngine::process(float* samples, unsigned frameCount, unsigned channels)
@@ -346,15 +417,15 @@ namespace sonorous
         if (!program || program->bypass)
             return;
 
-        const unsigned bandCount = (unsigned)program->coeffs.size();
-        if (bandCount == 0)
+        const unsigned bands = program->coeffs.size();
+        if (bands == 0 || bands > kMaxBands)
             return;
-        const unsigned bands = bandCount < kMaxBands ? bandCount : kMaxBands;
         if (m_z1.size() != (size_t)kMaxBands * kMaxChannels)
-            return; // setFormat has not run yet - nothing we can safely do
+            return;
 
         double* z1 = m_z1.data();
         double* z2 = m_z2.data();
+
         const double preampGain = program->preampGain;
         const double volumeGain = program->volumeGain;
         const Biquad* coeffs = program->coeffs.data();
@@ -367,6 +438,8 @@ namespace sonorous
 
             for (unsigned b = 0; b < bands; b++)
             {
+                if (!program->bands[b].enabled)
+                    continue;
                 const Biquad& c = coeffs[b];
                 const size_t state = (size_t)b * kMaxChannels + channel;
                 double y = c.b0 * x + z1[state];
@@ -375,9 +448,22 @@ namespace sonorous
                 x = y;
             }
 
+            x = compProcess(x);
             x *= volumeGain;
+
             if (program->limiter)
-                x = softClip(x);
+            {
+                const double knee = 0.95;
+                const double soften = 0.04;
+                if (x > knee)
+                    x = knee + soften * std::tanh((x - knee) / soften);
+                else if (x < -knee)
+                    x = -knee - soften * std::tanh((-x - knee) / soften);
+                if (x > 1.0)
+                    x = 1.0;
+                if (x < -1.0)
+                    x = -1.0;
+            }
 
             samples[i] = (float)x;
         }

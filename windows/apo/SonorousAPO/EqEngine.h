@@ -5,10 +5,11 @@
     Copyright (C) 2026 notk50bml
     SPDX-License-Identifier: GPL-3.0-or-later
 
-    This program is free software: you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation, either version 3 of the License, or
-    (at your option) any later version.
+    Signal chain (real-time, per sample):
+        preamp -> [parametric biquad bands] -> compressor -> volume (DVC) -> limiter -> output
+
+    Config is parsed on a background thread into an immutable EqProgram snapshot;
+    APOProcess swaps the snapshot under a mutex and never allocates.
 */
 
 #pragma once
@@ -22,22 +23,32 @@
 
 namespace sonorous
 {
-    // One EQ band (peaking filter).
+    // One fully parametric peaking band.
     struct Band
     {
-        double freqHz = 1000.0;
-        double gainDb = 0.0;
-        double q = 1.0;
+        bool   enabled = true;
+        double freqHz  = 1000.0;   // centre frequency
+        double gainDb  = 0.0;      // peak gain
+        double q       = 1.0;      // bandwidth
     };
 
-    // What the user configures (parsed from the config file).
+    // User-visible configuration (parsed from config.txt).
     struct EqParams
     {
-        bool bypass = false;
-        double preampDb = 0.0;   // applied before the EQ
-        double volumeDb = 0.0;   // direct volume control: applied AFTER the EQ
-        bool limiter = true;
+        bool   bypass   = false;
+        double preampDb = 0.0;     // applied before EQ (headroom for boosts)
+        double volumeDb = 0.0;     // direct volume control: applied AFTER EQ+compressor
+        bool   limiter  = true;    // soft ceiling at full scale
         std::vector<Band> bands;
+
+        // Compressor (feed-forward, RMS envelope).
+        bool   compEnabled   = false;
+        double compThreshold = -20.0;   // dBFS
+        double compRatio     = 4.0;     // :1
+        double compAttackMs  = 5.0;
+        double compReleaseMs = 100.0;
+        double compMakeup    = 0.0;     // dB
+        double compKnee      = 2.0;     // dB soft knee
     };
 
     // Normalised biquad coefficients (a0 == 1), transposed direct form II.
@@ -46,29 +57,32 @@ namespace sonorous
         double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
     };
 
-    // Everything the real-time path needs, built as one immutable snapshot.
-    // APOProcess picks up a new snapshot via a shared_ptr swap - never torn state.
+    // Immutable real-time program. Swapped wholesale so APOProcess is lock-free
+    // apart from the shared_ptr read.
     struct EqProgram
     {
-        bool bypass = false;
-        bool limiter = false;
+        bool   bypass   = false;
+        bool   limiter  = false;
         double preampGain = 1.0;
         double volumeGain = 1.0;
+
         std::vector<Band> bands;
-        std::vector<Biquad> coeffs; // one per band, for the current sample rate
+        std::vector<Biquad> coeffs; // one per band, built for current sample rate
+
+        bool   compEnabled   = false;
+        double compThresholdDb = -20.0;  // dBFS
+        double compRatio       = 4.0;    // :1
+        double compAttackCoef  = 0.0;    // per-sample smoothing coefficient
+        double compReleaseCoef = 0.0;
+        double compMakeupGain  = 1.0;    // linear
+        double compKneeDb      = 2.0;    // dB soft-knee width
     };
 
     /*
         EqEngine owns:
-        - parsing and watching the config file (background thread, non-RT)
-        - building immutable EqProgram snapshots (non-RT)
-        - applying the program to interleaved float32 audio (RT, called from APOProcess)
-
-        Signal chain:  preamp -> peaking biquad cascade -> volume (DVC) -> soft limiter
-
-        RT rules: process() never allocates. Biquad state lives in fixed-size
-        buffers preallocated in setFormat(); configs beyond kMaxBands/kMaxChannels
-        are clamped.
+        - config file parsing + background watcher (non-RT)
+        - biquad design + program building (non-RT)
+        - real-time processing (RT, called from APOProcess, never allocates)
     */
     class EqEngine
     {
@@ -79,17 +93,16 @@ namespace sonorous
         EqEngine();
         ~EqEngine();
 
-        // Start watching the config file (non-RT). Safe to call again with a new path.
         void start(const std::wstring& configPath);
         void stop();
 
-        // Called from LockForProcess (non-RT): rebuilds coefficients for the format.
+        // Called from LockForProcess (non-RT): redesign biquads for the format.
         void setFormat(double sampleRate, unsigned channels);
 
-        // Real-time: process interleaved float32 frames in place. Never blocks.
+        // Real-time: process interleaved float32 frames in place. Never allocates,
+        // never blocks. Compressor envelope persists across calls as member state.
         void process(float* samples, unsigned frameCount, unsigned channels);
 
-        // For diagnostics / future UI.
         std::shared_ptr<const EqParams> currentParams() const;
 
         static std::vector<Band> defaultBands();
@@ -100,6 +113,8 @@ namespace sonorous
         static long long fileTimestamp(const std::wstring& path);
         static bool parseConfig(const std::wstring& path, EqParams& out);
 
+        double compProcess(double x, unsigned channels);
+
         std::wstring m_configPath;
         std::thread m_watcher;
         std::atomic<bool> m_stop{ false };
@@ -107,12 +122,14 @@ namespace sonorous
         unsigned m_channels = 2;
         bool m_started = false;
 
-        // Fixed-size RT state: z1/z2 per (band, channel), zeroed on format change.
+        // Compressor envelope state (persists across APOProcess calls, RT-only).
+        double m_compEnv = 0.0;
+
         std::vector<double> m_z1;
         std::vector<double> m_z2;
 
         mutable std::mutex m_mutex;
-        std::shared_ptr<const EqParams> m_params;   // latest parsed config
-        std::shared_ptr<const EqProgram> m_program; // what process() consumes
+        std::shared_ptr<const EqParams> m_params;
+        std::shared_ptr<const EqProgram> m_program;
     };
 }
