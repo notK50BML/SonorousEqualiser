@@ -74,7 +74,7 @@ class ConfigStore(private val path: String) {
     }
 
     fun reload() {
-        val parsed = parse(File(path).readText())
+        val parsed = if (file.exists()) parse(File(path).readText()) else AppConfig(bands = defaultBands())
         synchronized(lock) {
             config = parsed
         }
@@ -239,7 +239,6 @@ private val tabs = listOf(
 fun EqualiserTab(store: ConfigStore, scope: CoroutineScope) {
     val cfg by store.config
     val bands = cfg.bands
-    val bypass by remember { mutableStateOf(cfg.bypass) }
 
     Column(
         modifier = Modifier
