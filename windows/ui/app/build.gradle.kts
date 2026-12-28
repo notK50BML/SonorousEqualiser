@@ -11,12 +11,10 @@ repositories {
 }
 
 dependencies {
-    implementation(project(":shared-dsp"))
-    implementation(org.jetbrains.compose.desktop:currentOs:1.7.0)
-    implementation(org.jetbrains.compose.material:material:1.7.0)
-    implementation(org.jetbrains.compose.material:material-icons-extended:1.7.0)
-    implementation(org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0)
-    implementation(org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.0)
+    implementation("org.jetbrains.compose.desktop:currentOs:1.7.0")
+    implementation("org.jetbrains.compose.material:material:1.7.0")
+    implementation("org.jetbrains.compose.material:material-icons-extended:1.7.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0")
 }
 
 compose {
