@@ -6,10 +6,6 @@ plugins {
 group = "com.notk50bml.sonorous"
 version = "0.1.0"
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     implementation("org.jetbrains.compose.desktop:currentOs:1.7.0")
     implementation("org.jetbrains.compose.material:material:1.7.0")
