@@ -17,7 +17,9 @@
 
 #include <audioenginebaseapo.h>
 
-STDAPI CreateAudioMediaType(const WAVEFORMATEX* /* pwfxFormat */, IAudioMediaType** /* ppIAudioMediaType */)
+STDAPI CreateAudioMediaType(
+    const WAVEFORMATEX* /* pAudioFormat */, UINT32 /* cbAudioFormatSize */,
+    IAudioMediaType** /* ppIAudioMediaType */)
 {
     return E_NOTIMPL;
 }
