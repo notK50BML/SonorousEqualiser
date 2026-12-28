@@ -54,7 +54,7 @@ jobs:
 
       - name: Build Compose Desktop UI
         working-directory: windows/ui
-        run: ./gradlew :app:build --no-daemon --console=plain
+        run: .\gradlew.bat :app:build --no-daemon --console=plain
 
   release:
     name: Release bundle
