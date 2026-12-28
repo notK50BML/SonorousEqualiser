@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sonorous_primary">#0f6ff0</color>
+    <color name="sonorous_primary_container">#e0eaff</color>
+    <color name="sonorous_surface">#1a1a1a</color>
+    <color name="sonorous_text">#ffffff</color>
+    <color name="sonorous_text_muted">#9aa0a6</color>
+</resources>

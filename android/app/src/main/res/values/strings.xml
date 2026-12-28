@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Sonorous Equaliser</string>
+    <string name="eq_on">Equaliser on</string>
+    <string name="eq_off">Equaliser off</string>
+    <string name="bypass">Bypass</string>
+    <string name="preamp">Preamp</string>
+    <string name="volume">Volume (direct)</string>
+    <string name="session0">System-wide mix (session 0)</string>
+    <string name="session0_on">Active</string>
+    <string name="session0_off">Not accepted by device</string>
+    <string name="fine_volume">Fine volume steps</string>
+    <string name="notification_channel">Sonorous Equaliser</string>
+    <string name="notification_channel_description">Keeps the system-wide EQ running while other apps play audio.</string>
+    <string name="permission_record_audio">Record audio</string>
+    <string name="permission_record_audio_rationale">Needed for capture-based processing of other apps’ audio (advanced mode).</string>
+    <string name="mute_restricted">Apps blocking capture stay muted</string>
+</resources>

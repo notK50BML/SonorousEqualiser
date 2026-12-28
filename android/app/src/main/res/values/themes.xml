@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Sonorous" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sonorous_surface</item>
+        <item name="android:textColorPrimary">@color/sonorous_text</item>
+    </style>
+</resources>
