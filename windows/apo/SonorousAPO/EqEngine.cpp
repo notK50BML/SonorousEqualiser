@@ -14,6 +14,7 @@
 
 #include "EqEngine.h"
 
+#define NOMINMAX
 #include <windows.h>
 
 #include <algorithm>

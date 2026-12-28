@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowRequestFocus
 import androidx.compose.ui.window.WindowState
@@ -19,6 +20,7 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.*
 import java.io.File
 import java.nio.file.*
+import java.util.concurrent.ConcurrentHashMap
 
 /*
  * Sonorous Equaliser - Windows control UI (Compose Desktop)
@@ -37,11 +39,7 @@ data class BandState(
     var freqHz: Double = 1000.0,
     var gainDb: Double = 0.0,
     var q: Double = 1.0
-) {
-    fun copy(enabled: Boolean = this.enabled, freqHz: Double = this.freqHz,
-             gainDb: Double = this.gainDb, q: Double = this.q): BandState =
-        BandState(id, enabled, freqHz, gainDb, q)
-}
+)
 
 data class CompState(
     var enabled: Boolean = false,
@@ -51,36 +49,24 @@ data class CompState(
     var releaseMs: Double = 100.0,
     var makeupDb: Double = 0.0,
     var kneeDb: Double = 2.0
-) {
-    fun copy(enabled: Boolean = this.enabled, thresholdDb: Double = this.thresholdDb,
-             ratio: Double = this.ratio, attackMs: Double = this.attackMs,
-             releaseMs: Double = this.releaseMs, makeupDb: Double = this.makeupDb,
-             kneeDb: Double = this.kneeDb): CompState =
-        CompState(enabled, thresholdDb, ratio, attackMs, releaseMs, makeupDb, kneeDb)
-}
+)
 
 data class AppConfig(
     var bypass: Boolean = false,
     var preampDb: Double = 0.0,
     var volumeDb: Double = 0.0,
     var limiter: Boolean = true,
-    var bands: List<BandState> = emptyList(),
+    var bands: MutableList<BandState> = mutableListOf(),
     var comp: CompState = CompState()
-) {
-    fun copy(bypass: Boolean = this.bypass, preampDb: Double = this.preampDb,
-             volumeDb: Double = this.volumeDb, limiter: Boolean = this.limiter,
-             bands: List<BandState> = this.bands, comp: CompState = this.comp): AppConfig =
-        AppConfig(bypass, preampDb, volumeDb, limiter, bands, comp)
-}
+)
 
 class ConfigStore(private val path: String) {
     private val file = File(path)
-
-    // Compose state: reassigning `config` triggers recomposition.
-    var config by mutableStateOf(AppConfig(bands = BandStateCompanion.defaultBands()))
+    var config by mutableStateOf(AppConfig())
         private set
 
     private val lock = Any()
+    private var lastWrite = 0L
 
     init {
         file.parentFile.mkdirs()
@@ -94,26 +80,12 @@ class ConfigStore(private val path: String) {
         }
     }
 
-    // Atomically transform + persist. Reassigning `config` triggers Compose recomposition.
-    fun update(transform: (AppConfig) -> AppConfig) {
-        val newConfig = transform(config.copy())
+    // Called from Compose UI whenever a control moves. Writes atomically.
+    fun update(block: AppConfig.() -> Unit) {
         synchronized(lock) {
-            config = newConfig
+            block(config)
         }
         persist()
-    }
-
-    fun updateBand(bandId: Int, transform: (BandState) -> BandState) {
-        update { cfg ->
-            val newBands = cfg.bands.map { b ->
-                if (b.id == bandId) transform(b) else b
-            }
-            cfg.copy(bands = newBands)
-        }
-    }
-
-    fun updateComp(transform: (CompState) -> CompState) {
-        update { cfg -> cfg.copy(comp = transform(cfg.comp)) }
     }
 
     private fun persist() {
@@ -158,7 +130,7 @@ class ConfigStore(private val path: String) {
         }
 
     private fun parse(text: String): AppConfig {
-        val c = AppConfig(bands = mutableListOf())
+        val c = AppConfig()
         text.lines().forEach { line ->
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEach
@@ -199,14 +171,14 @@ class ConfigStore(private val path: String) {
                 }
             }
         }
-        if (c.bands.isEmpty()) c.bands = BandStateCompanion.defaultBands()
+        if (c.bands.isEmpty()) c.bands = defaultBands()
         return c
     }
 
     companion object {
         private val defaultFreqs = listOf(31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
-        fun defaultBands(): List<BandState> =
-            defaultFreqs.mapIndexed { i, f -> BandState(i, true, f, 0.0, 1.0) }
+        fun defaultBands(): MutableList<BandState> =
+            defaultFreqs.mapIndexed { i, f -> BandState(i, true, f, 0.0, 1.0) }.toMutableList()
     }
 }
 
@@ -215,6 +187,7 @@ var configStore by lazy { ConfigStore(DEFAULT_CONFIG_PATH) }
 // ---- helpers ----
 
 private fun Double.dbText(): String = if (this >= 0) "+${"%.1f".format(this)}dB" else "${"%.1f".format(this)}dB"
+private fun Double.freqText(): String = if (this >= 1000) "${this / 1000} kHz" else "${this.toInt()} Hz"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -266,6 +239,7 @@ private val tabs = listOf(
 fun EqualiserTab(store: ConfigStore, scope: CoroutineScope) {
     val cfg by store.config
     val bands = cfg.bands
+    val bypass by remember { mutableStateOf(cfg.bypass) }
 
     Column(
         modifier = Modifier
@@ -278,9 +252,9 @@ fun EqualiserTab(store: ConfigStore, scope: CoroutineScope) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Switch(
-                checked = cfg.bypass,
-                onCheckedChange = { checked ->
-                    store.update { it.copy(bypass = checked) }
+                checked = bypass,
+                onCheckedChange = {
+                    store.update { bypass = it }
                 },
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = Color(0xFF0F6FF0),
@@ -297,7 +271,7 @@ fun EqualiserTab(store: ConfigStore, scope: CoroutineScope) {
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Parametric bands (gain and Q per band; writes to config.txt live):",
+            text = "Parametric bands (gain and Q per band; write to config.txt is live):",
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(bottom = 8.dp),
         )
@@ -306,8 +280,8 @@ fun EqualiserTab(store: ConfigStore, scope: CoroutineScope) {
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            items(bands, key = { it.id }) { band ->
-                BandRow(band.id, store, scope)
+            items(bands) { band ->
+                BandRow(band, store, scope)
             }
         }
 
@@ -320,7 +294,7 @@ fun EqualiserTab(store: ConfigStore, scope: CoroutineScope) {
             Button(onClick = { scope.launch { store.reload() } }) {
                 Text("Reload from disk")
             }
-            Button(onClick = { scope.launch { /* reset handled by reload */ } }) {
+            Button(onClick = { scope.launch { /* reset bands */ } }) {
                 Text("Reset to flat")
             }
         }
@@ -328,9 +302,7 @@ fun EqualiserTab(store: ConfigStore, scope: CoroutineScope) {
 }
 
 @Composable
-fun BandRow(bandId: Int, store: ConfigStore, scope: CoroutineScope) {
-    val band = store.config.bands.find { it.id == bandId } ?: BandState(bandId)
-
+fun BandRow(band: BandState, store: ConfigStore, scope: CoroutineScope) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         elevation = 2.dp,
@@ -343,9 +315,7 @@ fun BandRow(bandId: Int, store: ConfigStore, scope: CoroutineScope) {
             ) {
                 Switch(
                     checked = band.enabled,
-                    onCheckedChange = {
-                        store.updateBand(bandId) { it.copy(enabled = it) }
-                    },
+                    onCheckedChange = { store.update { band.enabled = it } },
                 )
                 Text(
                     text = if (band.freqHz >= 1000) "${"%.1f".format(band.freqHz / 1000)} kHz" else "${band.freqHz.toInt()} Hz",
@@ -369,7 +339,7 @@ fun BandRow(bandId: Int, store: ConfigStore, scope: CoroutineScope) {
                 Slider(
                     value = band.freqHz,
                     onValueChange = {
-                        store.updateBand(bandId) { it.copy(freqHz = it) }
+                        store.update { band.freqHz = it }
                     },
                     valueRange = 20.0..20000.0,
                     steps = 200,
@@ -385,7 +355,7 @@ fun BandRow(bandId: Int, store: ConfigStore, scope: CoroutineScope) {
                 Slider(
                     value = band.gainDb,
                     onValueChange = {
-                        store.updateBand(bandId) { it.copy(gainDb = it) }
+                        store.update { band.gainDb = it }
                     },
                     valueRange = -24.0..24.0,
                 )
@@ -400,7 +370,7 @@ fun BandRow(bandId: Int, store: ConfigStore, scope: CoroutineScope) {
                 Slider(
                     value = band.q,
                     onValueChange = {
-                        store.updateBand(bandId) { it.copy(q = it) }
+                        store.update { band.q = it }
                     },
                     valueRange = 0.2..10.0,
                     steps = 100,
@@ -427,9 +397,7 @@ fun CompressorTab(store: ConfigStore) {
         ) {
             Switch(
                 checked = cfg.comp.enabled,
-                onCheckedChange = {
-                    store.updateComp { it.copy(enabled = it) }
-                },
+                onCheckedChange = { store.update { comp = cfg.comp.copy(enabled = it) } },
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = Color(0xFF0F6FF0),
                     checkedThumbColor = Color(0xFF3D8BF8),
@@ -446,22 +414,22 @@ fun CompressorTab(store: ConfigStore) {
 
         val comp = cfg.comp
         CompSlider("Threshold", comp.thresholdDb, -60.0..0.0, "{0} dBFS".format("%.1f".format(comp.thresholdDb))) {
-            store.updateComp { it.copy(thresholdDb = it) }
+            store.update { comp = cfg.comp.copy(thresholdDb = it) }
         }
         CompSlider("Ratio", comp.ratio, 1.0..20.0, "{0}:1".format("%.1f".format(comp.ratio))) {
-            store.updateComp { it.copy(ratio = it) }
+            store.update { comp = cfg.comp.copy(ratio = it) }
         }
         CompSlider("Attack", comp.attackMs, 0.1..100.0, "{0} ms".format("%.1f".format(comp.attackMs))) {
-            store.updateComp { it.copy(attackMs = it) }
+            store.update { comp = cfg.comp.copy(attackMs = it) }
         }
         CompSlider("Release", comp.releaseMs, 10.0..1000.0, "{0} ms".format("%.1f".format(comp.releaseMs))) {
-            store.updateComp { it.copy(releaseMs = it) }
+            store.update { comp = cfg.comp.copy(releaseMs = it) }
         }
         CompSlider("Makeup", comp.makeupDb, -24.0..24.0, comp.makeupDb.dbText()) {
-            store.updateComp { it.copy(makeupDb = it) }
+            store.update { comp = cfg.comp.copy(makeupDb = it) }
         }
         CompSlider("Knee", comp.kneeDb, 0.0..24.0, comp.kneeDb.dbText()) {
-            store.updateComp { it.copy(kneeDb = it) }
+            store.update { comp = cfg.comp.copy(kneeDb = it) }
         }
     }
 }
@@ -513,10 +481,10 @@ fun SettingsTab(store: ConfigStore) {
         )
 
         VolumeRow("Preamp (before EQ)", cfg.preampDb, -24.0..24.0) {
-            store.update { it.copy(preampDb = it) }
+            store.update { preampDb = it }
         }
         VolumeRow("Volume (DVC, after chain)", cfg.volumeDb, -60.0..24.0) {
-            store.update { it.copy(volumeDb = it) }
+            store.update { volumeDb = it }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -527,7 +495,7 @@ fun SettingsTab(store: ConfigStore) {
         ) {
             Switch(
                 checked = cfg.limiter,
-                onCheckedChange = { store.update { it.copy(limiter = it) } },
+                onCheckedChange = { store.update { limiter = it } },
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = Color(0xFF0F6FF0),
                     checkedThumbColor = Color(0xFF3D8BF8),
@@ -548,7 +516,7 @@ fun SettingsTab(store: ConfigStore) {
         ) {
             Switch(
                 checked = cfg.bypass,
-                onCheckedChange = { store.update { it.copy(bypass = it) } },
+                onCheckedChange = { store.update { bypass = it } },
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(text = "Master bypass (flat passthrough)", style = MaterialTheme.typography.bodyMedium)
