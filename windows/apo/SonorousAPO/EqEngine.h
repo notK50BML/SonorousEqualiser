@@ -113,7 +113,7 @@ namespace sonorous
         static long long fileTimestamp(const std::wstring& path);
         static bool parseConfig(const std::wstring& path, EqParams& out);
 
-        double compProcess(double x, unsigned channels);
+        double compProcess(double x);
 
         std::wstring m_configPath;
         std::thread m_watcher;
