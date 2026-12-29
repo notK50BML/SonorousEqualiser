@@ -160,7 +160,7 @@ HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
     // Initialize the child with the same init data we received
     if (childAPO)
     {
-        hr = childAPO->Initialize(init->cbSize, (BYTE*)init);
+        hr = childAPO->Initialize(init->APOInit.cbSize, (BYTE*)init);
         if (FAILED(hr))
         {
             resetChild();
@@ -199,7 +199,8 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 
     // Restart the config watcher (Initialize can be called more than once).
     engine.stop();
-    engine.start(resolveConfigPath());
+    std::wstring configPath = resolveConfigPath();
+    engine.start(configPath);
 
     // Create and initialize the child APO (the device's original post-mix APO,
     // if any). It runs before our EQ so manufacturer enhancements keep working.
