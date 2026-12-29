@@ -199,7 +199,7 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 
     // Restart the config watcher (Initialize can be called more than once).
     engine.stop();
-    engine.start(L"C:\\ProgramData\\SonorousEqualiser\\config.txt");
+    // TODO: wire config path watcher
 
     // Create and initialize the child APO (the device's original post-mix APO,
     // if any). It runs before our EQ so manufacturer enhancements keep working.
