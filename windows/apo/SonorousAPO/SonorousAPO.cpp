@@ -197,13 +197,6 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
     if ((pbyData == NULL) != (cbDataSize == 0))
         return E_INVALIDARG;
 
-    if (pbyData != NULL)
-    {
-        const APOInitBaseStruct* init = reinterpret_cast<const APOInitBaseStruct*>(pbyData);
-        if (init->cbSize < sizeof(APOInitBaseStruct))
-            return E_INVALIDARG;
-    }
-
     // Restart the config watcher (Initialize can be called more than once).
     engine.stop();
     engine.start(resolveConfigPath());
@@ -213,10 +206,9 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
     // pAPOEndpointProperties is only present in APOInitSystemEffects and later.
     if (pbyData != NULL)
     {
-        const APOInitBaseStruct* initBase = reinterpret_cast<const APOInitBaseStruct*>(pbyData);
-        if (initBase->cbSize >= sizeof(APOInitSystemEffects))
+        const APOInitSystemEffects* init = reinterpret_cast<const APOInitSystemEffects*>(pbyData);
+        if (init->pAPOEndpointProperties != NULL)
         {
-            const APOInitSystemEffects* init = reinterpret_cast<const APOInitSystemEffects*>(pbyData);
             createChildAPO(init);
         }
     }
