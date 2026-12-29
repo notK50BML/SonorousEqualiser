@@ -10,6 +10,7 @@
 #include <new>
 #include <string>
 #include <propvarutil.h>
+#include <oleauto.h>
 
 using namespace sonorous;
 

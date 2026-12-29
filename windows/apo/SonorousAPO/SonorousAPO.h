@@ -92,7 +92,7 @@ private:
 
     // Child APO wrapping: creates and initializes the device's original APO
     // so it runs before our EQ. Called from Initialize().
-    HRESULT createChildAPO(const APOInitBaseStruct* init);
+    HRESULT createChildAPO(const APOInitSystemEffects* init);
     void resetChild();
 
     long refCount;
