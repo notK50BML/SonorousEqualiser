@@ -102,7 +102,7 @@ std::wstring SonorousAPO::childBackupKeyPath(const std::wstring& deviceGuid)
     return L"SOFTWARE\\SonorousEqualiser\\ChildAPOs\\" + deviceGuid;
 }
 
-HRESULT SonorousAPO::createChildAPO(const APOInitBaseStruct* init)
+HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
 {
     // Only wrap for post-mix installations (the normal install slot).
     if (init == NULL || init->pAPOEndpointProperties == NULL)
@@ -209,9 +209,15 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 
     // Create and initialize the child APO (the device's original post-mix APO,
     // if any). It runs before our EQ so manufacturer enhancements keep working.
+    // pAPOEndpointProperties is only present in APOInitSystemEffects and later.
     if (pbyData != NULL)
     {
-        createChildAPO(reinterpret_cast<const APOInitBaseStruct*>(pbyData));
+        const APOInitBaseStruct* initBase = reinterpret_cast<const APOInitBaseStruct*>(pbyData);
+        if (initBase->cbSize >= sizeof(APOInitSystemEffects))
+        {
+            const APOInitSystemEffects* init = reinterpret_cast<const APOInitSystemEffects*>(pbyData);
+            createChildAPO(init);
+        }
     }
 
     m_bIsInitialized = true;
