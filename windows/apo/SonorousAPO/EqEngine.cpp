@@ -134,7 +134,7 @@ namespace sonorous
         stop();
     }
 
-    void EqEngine::start(PCWSTR configPath)
+    void EqEngine::start(const wchar_t* configPath)
     {
         stop();
         m_configPath = configPath;

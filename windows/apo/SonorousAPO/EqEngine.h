@@ -93,7 +93,7 @@ namespace sonorous
         EqEngine();
         ~EqEngine();
 
-        void start(PCWSTR configPath);
+        void start(const wchar_t* configPath);
         void stop();
 
         // Called from LockForProcess (non-RT): redesign biquads for the format.
