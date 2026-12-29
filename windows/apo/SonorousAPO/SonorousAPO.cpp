@@ -45,7 +45,6 @@ SonorousAPO::SonorousAPO(IUnknown* pUnkOuter)
 
 SonorousAPO::~SonorousAPO()
 {
-    engine.stop();
     resetChild();
     InterlockedDecrement(&instCount);
 }
@@ -180,8 +179,6 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
     if ((pbyData == NULL) != (cbDataSize == 0))
         return E_INVALIDARG;
 
-    engine.stop();
-
     if (pbyData != NULL)
     {
         const APOInitSystemEffects* init = reinterpret_cast<const APOInitSystemEffects*>(pbyData);
@@ -208,8 +205,6 @@ HRESULT SonorousAPO::LockForProcess(UINT32 u32NumInputConnections,
     hr = ppInputConnections[0]->pFormat->GetUncompressedAudioFormat(&format);
     if (FAILED(hr))
         return hr;
-
-    engine.setFormat(format.fFramesPerSecond, format.dwSamplesPerFrame);
 
     if (childCfg)
     {
@@ -261,11 +256,9 @@ void SonorousAPO::APOProcess(UINT32 u32NumInputConnections, APO_CONNECTION_PROPE
                 childRT->APOProcess(
                     u32NumInputConnections, ppInputConnections,
                     u32NumOutputConnections, ppOutputConnections);
-                engine.process(outputFrames, outputFrames, frameCount);
             }
             else
             {
-                engine.process(inputFrames, frameCount, m_u32SamplesPerFrame);
                 if (outputFrames != inputFrames)
                     memcpy(outputFrames, inputFrames, (size_t)frameCount * m_u32SamplesPerFrame * sizeof(float));
             }
