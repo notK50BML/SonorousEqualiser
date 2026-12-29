@@ -4,9 +4,9 @@
     SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#define INITGUID
 #include "SonorousAPO.h"
 
-#include <initguid.h>
 #include <new>
 #include <string>
 #include <propvarutil.h>
