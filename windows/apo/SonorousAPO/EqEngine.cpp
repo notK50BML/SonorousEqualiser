@@ -134,24 +134,6 @@ namespace sonorous
         stop();
     }
 
-    void EqEngine::start(const wchar_t* configPath)
-    {
-        stop();
-        m_configPath = configPath;
-        m_stop = false;
-
-        EqParams parsed;
-        if (parseConfig(configPath, parsed))
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_params = std::make_shared<const EqParams>(parsed);
-            m_program = buildProgram(parsed, m_sampleRate);
-        }
-
-        m_watcher = std::thread(&EqEngine::watchThread, this);
-        m_started = true;
-    }
-
     void EqEngine::stop()
     {
         if (m_started)
