@@ -16,8 +16,6 @@ using namespace sonorous;
 
 long SonorousAPO::instCount = 0;
 
-// Registration properties handed to RegisterAPO() during DllRegisterServer.
-// APO_FLAG_INPLACE lets the engine hand us the same buffer for input and output.
 const CRegAPOProperties<1> SonorousAPO::regPostMixProperties(
     __uuidof(SonorousPostMix), L"SonorousAPO", L"Copyright (C) 2026 notk50bml", 1, 0,
     __uuidof(IAudioProcessingObject),
@@ -74,7 +72,6 @@ HRESULT SonorousAPO::GetLatency(HNSTIME* pTime)
     if (!m_bIsLocked)
         return APOERR_ALREADY_UNLOCKED;
 
-    // The biquad cascade is zero-latency (IIR filters processed sample by sample).
     *pTime = 0;
     if (childAPO)
         childAPO->GetLatency(pTime);
@@ -83,7 +80,6 @@ HRESULT SonorousAPO::GetLatency(HNSTIME* pTime)
 
 std::wstring SonorousAPO::resolveConfigPath()
 {
-    // Optional override: HKLM\SOFTWARE\SonorousEqualiser\ConfigPath
     wchar_t path[MAX_PATH] = L"";
     DWORD size = sizeof(path) / sizeof(wchar_t);
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SonorousEqualiser", L"ConfigPath",
@@ -105,14 +101,8 @@ std::wstring SonorousAPO::childBackupKeyPath(const std::wstring& deviceGuid)
 
 HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
 {
-    // Only wrap for post-mix installations (the normal install slot).
     if (init == NULL || init->pAPOEndpointProperties == NULL)
         return S_OK;
-
-    // Read the device GUID from the endpoint properties so we know which
-    #ifdef _DEBUG
-    OutputDebugStringW(L"SonorousAPO: createChildAPO called\n");
-    #endif
 
     PROPVARIANT var;
     PropVariantInit(&var);
@@ -123,7 +113,6 @@ HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
     std::wstring deviceGuid = var.pwszVal;
     PropVariantClear(&var);
 
-    // Check if we previously saved a child APO for this device
     std::wstring backupPath = childBackupKeyPath(deviceGuid);
     wchar_t childGuidStr[128] = L"";
     DWORD size = sizeof(childGuidStr);
@@ -131,7 +120,6 @@ HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
             RRF_RT_REG_SZ, NULL, childGuidStr, &size);
     if (regResult != ERROR_SUCCESS || childGuidStr[0] == L'\0')
     {
-        // No child APO saved for this device - nothing to wrap
         return S_OK;
     }
 
@@ -140,7 +128,6 @@ HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
     if (FAILED(hr))
         return S_OK;
 
-    // CoCreateInstance the child APO (the device's original post-mix processor)
     hr = CoCreateInstance(
         childGuid, NULL, CLSCTX_INPROC_SERVER, __uuidof(IAudioProcessingObject), (void**) &childAPO);
     if (FAILED(hr))
@@ -157,7 +144,6 @@ HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
     if (FAILED(hr))
         childCfg = NULL;
 
-    // Initialize the child with the same init data we received
     if (childAPO)
     {
         hr = childAPO->Initialize(init->APOInit.cbSize, (BYTE*)init);
@@ -191,18 +177,11 @@ void SonorousAPO::resetChild()
 
 HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
 {
-    // The engine passes one of the APOInitSystemEffects{,2,3} structs. M1 reads
-    // nothing from them (per-device configuration arrives with the M3 UI), but
-    // the struct sizes are validated so bad calls fail loudly.
     if ((pbyData == NULL) != (cbDataSize == 0))
         return E_INVALIDARG;
 
-    // Restart the config watcher (Initialize can be called more than once).
     engine.stop();
 
-    // Create and initialize the child APO (the device's original post-mix APO,
-    // if any). It runs before our EQ so manufacturer enhancements keep working.
-    // pAPOEndpointProperties is only present in APOInitSystemEffects and later.
     if (pbyData != NULL)
     {
         const APOInitSystemEffects* init = reinterpret_cast<const APOInitSystemEffects*>(pbyData);
@@ -225,7 +204,6 @@ HRESULT SonorousAPO::LockForProcess(UINT32 u32NumInputConnections,
     if (FAILED(hr))
         return hr;
 
-    // Cache the format so the engine can design its filters.
     UNCOMPRESSEDAUDIOFORMAT format;
     hr = ppInputConnections[0]->pFormat->GetUncompressedAudioFormat(&format);
     if (FAILED(hr))
@@ -233,7 +211,6 @@ HRESULT SonorousAPO::LockForProcess(UINT32 u32NumInputConnections,
 
     engine.setFormat(format.fFramesPerSecond, format.dwSamplesPerFrame);
 
-    // Lock the child APO too, so its format is negotiated.
     if (childCfg)
     {
         hr = childCfg->LockForProcess(
@@ -273,14 +250,12 @@ void SonorousAPO::APOProcess(UINT32 u32NumInputConnections, APO_CONNECTION_PROPE
 
         if (ppInputConnections[0]->u32BufferFlags == BUFFER_SILENT)
         {
-            // Silence stays silence; just honour the buffer contract.
             if (inputFrames != outputFrames)
                 memset(outputFrames, 0, (size_t)frameCount * m_u32SamplesPerFrame * sizeof(float));
             ppOutputConnections[0]->u32BufferFlags = BUFFER_SILENT;
         }
         else
         {
-            // Process child APO first (device's original enhancement), then our EQ.
             if (childRT)
             {
                 childRT->APOProcess(
@@ -342,6 +317,3 @@ ULONG SonorousAPO::NonDelegatingRelease()
     }
     return refCount;
 }
-/ /   f o r c e   r e b u i l d  
- / /   r e b u i l d   t r i g g e r   1 2 / 2 9 / 2 0 2 6   1 9 : 5 4 : 0 5  
- 
