@@ -9,9 +9,20 @@
     Class layout follows the plain-COM pattern used by user-mode APOs:
     CBaseAudioProcessingObject supplies format negotiation and locking;
     this class adds the EQ engine and its own non-delegating IUnknown.
+
+    Child APO wrapping (like Equalizer APO): when installed into a device's
+    post-mix slot, we save whatever APO was there before and instantiate it
+    as a "child". Audio flows: input -> child APO -> Sonorous EQ -> output.
+    This lets the device's own enhancements (Dolby, Nahimic, Realtek) keep
+    working alongside our EQ instead of being replaced.
 */
 
 #pragma once
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
 
 #include <audioenginebaseapo.h>
 #include <audioengineextensionapo.h>
@@ -77,8 +88,20 @@ public:
 
 private:
     static std::wstring resolveConfigPath();
+    static std::wstring childBackupKeyPath(const std::wstring& deviceGuid);
+
+    // Child APO wrapping: creates and initializes the device's original APO
+    // so it runs before our EQ. Called from Initialize().
+    HRESULT createChildAPO(const APOInitBaseStruct* init);
+    void resetChild();
 
     long refCount;
     IUnknown* pUnkOuter;
     sonorous::EqEngine engine;
+
+    // Wrapped child APO (the device's original post-mix APO, if any)
+    IAudioProcessingObject* childAPO;
+    IAudioProcessingObjectRT* childRT;
+    IAudioProcessingObjectConfiguration* childCfg;
+    bool allowSilentBufferModification;
 };

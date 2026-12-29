@@ -106,13 +106,14 @@ foreach ($device in $devices) {
     if (-not (Get-Item $fxPath -ErrorAction SilentlyContinue)) { continue }
 
     # Save the existing post-mix APO so Uninstall can restore it.
+    # Only back up if it isn't already our own CLSID (avoid backing up ourselves on re-install).
     $existing = (Get-ItemProperty -Path $fxPath -Name $postMixKey -ErrorAction SilentlyContinue).$postMixKey
     $backupPath = Join-Path $backupRoot $guid
     if (-not (Test-Path $backupPath)) { New-Item -Path $backupPath -Force | Out-Null }
-    if ($existing) {
-        Set-ItemProperty -Path $backupPath -Name "PostMix" -Value ([string]$existing) -Type String
-    } else {
-        Set-ItemProperty -Path $backupPath -Name "PostMix" -Value "(none)" -Type String
+
+    $existingStr = if ($existing) { [string]$existing } else { "(none)" }
+    if ($existingStr -ne $ourClsid) {
+        Set-ItemProperty -Path $backupPath -Name "PostMix" -Value $existingStr -Type String
     }
 
     New-ItemProperty -Path $fxPath -Name $postMixKey -PropertyType String -Value $ourClsid -Force | Out-Null

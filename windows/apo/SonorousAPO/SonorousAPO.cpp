@@ -6,7 +6,10 @@
 
 #include "SonorousAPO.h"
 
-#include <windows.h>
+#include <initguid.h>
+#include <new>
+#include <string>
+#include <propvarutil.h>
 
 using namespace sonorous;
 
@@ -34,11 +37,17 @@ SonorousAPO::SonorousAPO(IUnknown* pUnkOuter)
         this->pUnkOuter = reinterpret_cast<IUnknown*>(static_cast<INonDelegatingUnknown*>(this));
 
     InterlockedIncrement(&instCount);
+
+    childAPO = NULL;
+    childRT = NULL;
+    childCfg = NULL;
+    allowSilentBufferModification = false;
 }
 
 SonorousAPO::~SonorousAPO()
 {
     engine.stop();
+    resetChild();
     InterlockedDecrement(&instCount);
 }
 
@@ -66,6 +75,8 @@ HRESULT SonorousAPO::GetLatency(HNSTIME* pTime)
 
     // The biquad cascade is zero-latency (IIR filters processed sample by sample).
     *pTime = 0;
+    if (childAPO)
+        childAPO->GetLatency(pTime);
     return S_OK;
 }
 
@@ -84,6 +95,97 @@ std::wstring SonorousAPO::resolveConfigPath()
     if (GetEnvironmentVariableW(L"ProgramData", programData, MAX_PATH) == 0)
         wcscpy_s(programData, L"C:\\ProgramData");
     return std::wstring(programData) + L"\\SonorousEqualiser\\config.txt";
+}
+
+std::wstring SonorousAPO::childBackupKeyPath(const std::wstring& deviceGuid)
+{
+    return L"SOFTWARE\\SonorousEqualiser\\ChildAPOs\\" + deviceGuid;
+}
+
+HRESULT SonorousAPO::createChildAPO(const APOInitBaseStruct* init)
+{
+    // Only wrap for post-mix installations (the normal install slot).
+    if (init == NULL || init->pAPOEndpointProperties == NULL)
+        return S_OK;
+
+    // Read the device GUID from the endpoint properties so we know which
+    #ifdef _DEBUG
+    OutputDebugStringW(L"SonorousAPO: createChildAPO called\n");
+    #endif
+
+    PROPVARIANT var;
+    PropVariantInit(&var);
+    HRESULT hr = init->pAPOEndpointProperties->GetValue(PKEY_AudioEndpoint_GUID, &var);
+    if (FAILED(hr))
+        return hr;
+
+    std::wstring deviceGuid = var.pwszVal;
+    PropVariantClear(&var);
+
+    // Check if we previously saved a child APO for this device
+    std::wstring backupPath = childBackupKeyPath(deviceGuid);
+    wchar_t childGuidStr[128] = L"";
+    DWORD size = sizeof(childGuidStr);
+    LONG regResult = RegGetValueW(HKEY_LOCAL_MACHINE, backupPath.c_str(), L"PostMix",
+            RRF_RT_REG_SZ, NULL, childGuidStr, &size);
+    if (regResult != ERROR_SUCCESS || childGuidStr[0] == L'\0')
+    {
+        // No child APO saved for this device - nothing to wrap
+        return S_OK;
+    }
+
+    GUID childGuid;
+    hr = CLSIDFromString(childGuidStr, &childGuid);
+    if (FAILED(hr))
+        return S_OK;
+
+    // CoCreateInstance the child APO (the device's original post-mix processor)
+    hr = CoCreateInstance(
+        childGuid, NULL, CLSCTX_INPROC_SERVER, __uuidof(IAudioProcessingObject), (void**) &childAPO);
+    if (FAILED(hr))
+    {
+        childAPO = NULL;
+        return S_OK;
+    }
+
+    hr = childAPO->QueryInterface(__uuidof(IAudioProcessingObjectRT), (void**) &childRT);
+    if (FAILED(hr))
+        childRT = NULL;
+
+    hr = childAPO->QueryInterface(__uuidof(IAudioProcessingObjectConfiguration), (void**) &childCfg);
+    if (FAILED(hr))
+        childCfg = NULL;
+
+    // Initialize the child with the same init data we received
+    if (childAPO)
+    {
+        hr = childAPO->Initialize(init->cbSize, (BYTE*)init);
+        if (FAILED(hr))
+        {
+            resetChild();
+        }
+    }
+
+    return hr;
+}
+
+void SonorousAPO::resetChild()
+{
+    if (childAPO != NULL)
+    {
+        childAPO->Release();
+        childAPO = NULL;
+    }
+    if (childRT != NULL)
+    {
+        childRT->Release();
+        childRT = NULL;
+    }
+    if (childCfg != NULL)
+    {
+        childCfg->Release();
+        childCfg = NULL;
+    }
 }
 
 HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
@@ -105,6 +207,13 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
     engine.stop();
     engine.start(resolveConfigPath());
 
+    // Create and initialize the child APO (the device's original post-mix APO,
+    // if any). It runs before our EQ so manufacturer enhancements keep working.
+    if (pbyData != NULL)
+    {
+        createChildAPO(reinterpret_cast<const APOInitBaseStruct*>(pbyData));
+    }
+
     m_bIsInitialized = true;
     return S_OK;
 }
@@ -125,11 +234,27 @@ HRESULT SonorousAPO::LockForProcess(UINT32 u32NumInputConnections,
         return hr;
 
     engine.setFormat(format.fFramesPerSecond, format.dwSamplesPerFrame);
+
+    // Lock the child APO too, so its format is negotiated.
+    if (childCfg)
+    {
+        hr = childCfg->LockForProcess(
+            u32NumInputConnections, ppInputConnections, u32NumOutputConnections, ppOutputConnections);
+        if (FAILED(hr))
+            return hr;
+    }
+
     return hr;
 }
 
 HRESULT SonorousAPO::UnlockForProcess()
 {
+    if (childCfg)
+    {
+        HRESULT hr = childCfg->UnlockForProcess();
+        if (FAILED(hr))
+            return hr;
+    }
     return CBaseAudioProcessingObject::UnlockForProcess();
 }
 
@@ -157,11 +282,20 @@ void SonorousAPO::APOProcess(UINT32 u32NumInputConnections, APO_CONNECTION_PROPE
         }
         else
         {
-            // In-place flag means the buffers usually match; process where we are
-            // and copy only if the engine handed us separate buffers.
-            engine.process(inputFrames, frameCount, m_u32SamplesPerFrame);
-            if (outputFrames != inputFrames)
-                memcpy(outputFrames, inputFrames, (size_t)frameCount * m_u32SamplesPerFrame * sizeof(float));
+            // Process child APO first (device's original enhancement), then our EQ.
+            if (childRT)
+            {
+                childRT->APOProcess(
+                    u32NumInputConnections, ppInputConnections,
+                    u32NumOutputConnections, ppOutputConnections);
+                engine.process(outputFrames, outputFrames, frameCount);
+            }
+            else
+            {
+                engine.process(inputFrames, frameCount, m_u32SamplesPerFrame);
+                if (outputFrames != inputFrames)
+                    memcpy(outputFrames, inputFrames, (size_t)frameCount * m_u32SamplesPerFrame * sizeof(float));
+            }
             ppOutputConnections[0]->u32BufferFlags = BUFFER_VALID;
         }
 
