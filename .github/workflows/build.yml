@@ -17,6 +17,8 @@ jobs:
         platform: [x64, ARM64]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
