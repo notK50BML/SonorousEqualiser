@@ -346,3 +346,5 @@ ULONG SonorousAPO::NonDelegatingRelease()
     }
     return refCount;
 }
+ 
+ 
