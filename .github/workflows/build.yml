@@ -20,6 +20,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Debug git state
+        run: |
+          git log --oneline -3
+          git rev-parse HEAD
+
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
 
