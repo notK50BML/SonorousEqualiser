@@ -110,4 +110,3 @@ private:
     // Used to load/save per-device EQ configs.
     std::wstring m_deviceGuid;
 };
-};

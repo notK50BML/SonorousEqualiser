@@ -145,6 +145,17 @@ namespace sonorous
         }
     }
 
+    void EqEngine::loadConfig(const wchar_t* configPath)
+    {
+        EqParams parsed;
+        if (parseConfig(configPath, parsed))
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_params = std::make_shared<const EqParams>(parsed);
+            m_program = buildProgram(parsed, m_sampleRate);
+        }
+    }
+
     void EqEngine::setFormat(double sampleRate, unsigned channels)
     {
         m_sampleRate = sampleRate > 0 ? sampleRate : 48000.0;

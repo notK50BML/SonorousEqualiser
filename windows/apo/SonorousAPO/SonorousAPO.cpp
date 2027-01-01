@@ -221,7 +221,7 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
     }
 
     engine.stop();
-    engine.start(configPath.c_str());
+    engine.loadConfig(configPath.c_str());
 
     m_bIsInitialized = true;
     return S_OK;

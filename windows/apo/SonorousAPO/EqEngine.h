@@ -95,6 +95,9 @@ namespace sonorous
 
         void stop();
 
+        // Load config from file (non-RT). Called during APO Initialize.
+        void loadConfig(const wchar_t* configPath);
+
         // Called from LockForProcess (non-RT): redesign biquads for the format.
         void setFormat(double sampleRate, unsigned channels);
 
