@@ -1,20 +1,11 @@
 /*
     Sonorous Equaliser - EqEngine
-    Direct volume control equaliser DSP engine for the Windows APO.
-
     Copyright (C) 2026 notk50bml
     SPDX-License-Identifier: GPL-3.0-or-later
-
-    Signal chain (real-time, per sample):
-        preamp -> [parametric biquad bands] -> feed-forward compressor -> volume (DVC) -> limiter -> output
-
-    Config is parsed on a background thread into an immutable EqProgram snapshot;
-    APOProcess swaps the snapshot under a mutex and never allocates.
 */
 
 #include "EqEngine.h"
 
-#define NOMINMAX
 #include <windows.h>
 
 #include <algorithm>
@@ -34,12 +25,11 @@ namespace sonorous
             return std::pow(10.0, db / 20.0);
         }
 
-        double gainToDb(double g)
+        double gainToGain(double g)
         {
             return 20.0 * std::log10(std::max(g, 1e-9));
         }
 
-        // RBJ "Audio EQ Cookbook" peaking filter.
         Biquad designPeaking(double freqHz, double gainDb, double q, double sampleRate)
         {
             Biquad c;
@@ -176,33 +166,6 @@ namespace sonorous
 
         std::lock_guard<std::mutex> lock(m_mutex);
         m_program = buildProgram(*m_params, m_sampleRate);
-    }
-
-    std::shared_ptr<const EqProgram> EqEngine::buildProgram(const EqParams& params, double sampleRate) const
-    {
-        std::shared_ptr<EqProgram> program = std::make_shared<EqProgram>();
-        program->bypass = params.bypass;
-        program->limiter = params.limiter;
-        program->preampGain = dbToGain(params.preampDb);
-        program->volumeGain = dbToGain(params.volumeDb);
-        program->bands = params.bands;
-
-        program->coeffs.reserve(params.bands.size());
-        for (const Band& band : params.bands)
-            program->coeffs.push_back(designPeaking(band.freqHz, band.gainDb, band.q, sampleRate));
-
-        program->compEnabled = params.compEnabled;
-        program->compThresholdDb = params.compThreshold;
-        program->compRatio = params.compRatio;
-        program->compMakeupGain = dbToGain(params.compMakeup);
-        program->compKneeDb = std::max(params.compKnee, 0.1);
-
-        double attackSec = params.compAttackMs / 1000.0;
-        double releaseSec = params.compReleaseMs / 1000.0;
-        program->compAttackCoef = attackSec > 0.0 ? std::exp(-1.0 / (sampleRate * attackSec)) : 0.0;
-        program->compReleaseCoef = releaseSec > 0.0 ? std::exp(-1.0 / (sampleRate * releaseSec)) : 0.0;
-
-        return program;
     }
 
     void EqEngine::watchThread()
@@ -369,26 +332,23 @@ namespace sonorous
         if (!p || !p->compEnabled)
             return x;
 
-        // Peak envelope with attack/release smoothing.
         double absX = std::abs(x);
         double coef = (absX > m_compEnv) ? p->compAttackCoef : p->compReleaseCoef;
         m_compEnv = coef * m_compEnv + (1.0 - coef) * absX;
         if (m_compEnv < 1e-9)
             m_compEnv = 0.0;
 
-        double envDb = gainToDb(m_compEnv);
+        double envDb = gainToGain(m_compEnv);
         double thrDb = p->compThresholdDb;
         double halfKnee = p->compKneeDb * 0.5;
 
         double grDb = 0.0;
         if (envDb > thrDb + halfKnee)
         {
-            // Above the knee: ratio applies.
             grDb = (envDb - thrDb) * (1.0 / p->compRatio - 1.0);
         }
         else if (envDb > thrDb - halfKnee)
         {
-            // Soft-knee transition zone.
             double t = (envDb - (thrDb - halfKnee)) / p->compKneeDb;
             if (t > 0.0 && t < 1.0)
                 grDb = (envDb - thrDb) * (1.0 / p->compRatio - 1.0) * (t * t);
