@@ -18,12 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: Debug git state
-        run: |
-          git log --oneline -3
-          git rev-parse HEAD
+          fetch-depth: 1
 
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
