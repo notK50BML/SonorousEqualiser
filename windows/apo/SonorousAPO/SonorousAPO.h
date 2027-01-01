@@ -89,6 +89,7 @@ public:
 private:
     static std::wstring resolveConfigPath();
     static std::wstring childBackupKeyPath(const std::wstring& deviceGuid);
+    std::wstring configPathForDevice(const std::wstring& deviceGuid);
 
     // Child APO wrapping: creates and initializes the device's original APO
     // so it runs before our EQ. Called from Initialize().
@@ -104,4 +105,9 @@ private:
     IAudioProcessingObjectRT* childRT;
     IAudioProcessingObjectConfiguration* childCfg;
     bool allowSilentBufferModification;
+
+    // The current render device's GUID, captured at Initialize time.
+    // Used to load/save per-device EQ configs.
+    std::wstring m_deviceGuid;
+};
 };

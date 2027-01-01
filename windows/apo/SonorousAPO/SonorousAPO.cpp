@@ -93,6 +93,19 @@ std::wstring SonorousAPO::resolveConfigPath()
     return std::wstring(programData) + L"\\SonorousEqualiser\\config.txt";
 }
 
+std::wstring SonorousAPO::configPathForDevice(const std::wstring& deviceGuid)
+{
+    // Build path: same directory as config.txt, but named config-{deviceGuid}.txt
+    std::wstring defaultPath = resolveConfigPath();
+    size_t lastSlash = defaultPath.find_last_of(L"\\/");
+    if (lastSlash != std::wstring::npos)
+    {
+        std::wstring dir = defaultPath.substr(0, lastSlash + 1);
+        return dir + L"config-" + deviceGuid + L".txt";
+    }
+    return defaultPath + L"-" + deviceGuid + L".txt";
+}
+
 std::wstring SonorousAPO::childBackupKeyPath(const std::wstring& deviceGuid)
 {
     return L"SOFTWARE\\SonorousEqualiser\\ChildAPOs\\" + deviceGuid;
@@ -111,6 +124,9 @@ HRESULT SonorousAPO::createChildAPO(const APOInitSystemEffects* init)
 
     std::wstring deviceGuid = var.pwszVal;
     PropVariantClear(&var);
+
+    // Store the device GUID for per-device config
+    m_deviceGuid = deviceGuid;
 
     std::wstring backupPath = childBackupKeyPath(deviceGuid);
     wchar_t childGuidStr[128] = L"";
@@ -188,6 +204,25 @@ HRESULT SonorousAPO::Initialize(UINT32 cbDataSize, BYTE* pbyData)
         }
     }
 
+    // Load config for this device: try device-specific config first,
+    // fall back to the global config.txt.
+    std::wstring configPath = resolveConfigPath();
+    if (!m_deviceGuid.empty())
+    {
+        std::wstring devicePath = configPathForDevice(m_deviceGuid);
+        // Check if device-specific config exists
+        WIN32_FIND_DATAW findData;
+        HANDLE hFind = FindFirstFileW(devicePath.c_str(), &findData);
+        if (hFind != INVALID_HANDLE_VALUE)
+        {
+            FindClose(hFind);
+            configPath = devicePath;
+        }
+    }
+
+    engine.stop();
+    engine.start(configPath.c_str());
+
     m_bIsInitialized = true;
     return S_OK;
 }
@@ -256,6 +291,7 @@ void SonorousAPO::APOProcess(UINT32 u32NumInputConnections, APO_CONNECTION_PROPE
                 childRT->APOProcess(
                     u32NumInputConnections, ppInputConnections,
                     u32NumOutputConnections, ppOutputConnections);
+                engine.process(outputFrames, outputFrames, frameCount);
             }
             else
             {
