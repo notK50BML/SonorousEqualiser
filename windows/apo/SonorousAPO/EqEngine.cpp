@@ -18,6 +18,8 @@
 namespace sonorous {
 namespace {
 
+const long long kPollIntervalMs = 250;
+
 double dbToGain(double db) {
     return std::pow(10.0, db / 20.0);
 }

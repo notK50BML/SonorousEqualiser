@@ -246,7 +246,7 @@ void SonorousAPO::APOProcess(UINT32 u32NumInputConnections, APO_CONNECTION_PROPE
                 childRT->APOProcess(
                     u32NumInputConnections, ppInputConnections,
                     u32NumOutputConnections, ppOutputConnections);
-                engine.process(outputFrames, outputFrames, frameCount);
+                engine.process(outputFrames, frameCount, m_u32SamplesPerFrame);
             }
             else
             {
