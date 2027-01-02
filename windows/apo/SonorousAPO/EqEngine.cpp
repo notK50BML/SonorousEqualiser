@@ -142,6 +142,33 @@ void EqEngine::setFormat(double sampleRate, unsigned channels) {
     m_program = buildProgram(*m_params, m_sampleRate);
 }
 
+std::shared_ptr<const EqProgram> EqEngine::buildProgram(const EqParams& params, double sampleRate) const {
+    std::shared_ptr<EqProgram> program = std::make_shared<EqProgram>();
+    program->bypass = params.bypass;
+    program->limiter = params.limiter;
+    program->preampGain = dbToGain(params.preampDb);
+    program->volumeGain = dbToGain(params.volumeDb);
+    program->bands = params.bands;
+
+    program->coeffs.reserve(params.bands.size());
+    for (const Band& band : params.bands) {
+        program->coeffs.push_back(designPeaking(band.freqHz, band.gainDb, band.q, sampleRate));
+    }
+
+    program->compEnabled = params.compEnabled;
+    program->compThresholdDb = params.compThreshold;
+    program->compRatio = params.compRatio;
+    program->compMakeupGain = dbToGain(params.compMakeup);
+    program->compKneeDb = params.compKnee;
+
+    double attackSec = params.compAttackMs / 1000.0;
+    double releaseSec = params.compReleaseMs / 1000.0;
+    program->compAttackCoef = attackSec > 0.0 ? std::exp(-1.0 / (sampleRate * attackSec)) : 0.0;
+    program->compReleaseCoef = releaseSec > 0.0 ? std::exp(-1.0 / (sampleRate * releaseSec)) : 0.0;
+
+    return program;
+}
+
 void EqEngine::watchThread() {
     long long lastWrite = fileTimestamp(m_configPath);
     while (!m_stop) {
