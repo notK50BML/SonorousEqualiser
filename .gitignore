@@ -10,6 +10,9 @@ Release/
 *.user
 *.aps
 
+# Per-device EQ config files (device-specific)
+config-*.txt
+
 # Gradle / Android / Kotlin
 .gradle/
 build/
